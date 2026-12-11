@@ -1,6 +1,7 @@
 
 from flask import Blueprint, jsonify
 from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 from flask import request
 from app.models import PickupSlot
 from app.models import Canteen, MenuItem
@@ -73,9 +74,12 @@ def get_canteen_menu(canteen_id):
         "menu": items
     }), 200
 
-
 @canteens_bp.route("/<int:canteen_id>/slots", methods=["GET"])
 def get_pickup_slots(canteen_id):
+
+    from zoneinfo import ZoneInfo
+
+    india = ZoneInfo("Asia/Kolkata")
 
     canteen = Canteen.query.filter_by(
         id=canteen_id,
@@ -85,21 +89,14 @@ def get_pickup_slots(canteen_id):
     if not canteen:
         return jsonify({"message": "Canteen not found"}), 404
 
-    selected_date = request.args.get("date")
+    # Get the current time in India.
+    now = datetime.now(india)
 
-    try:
-        slot_date = date.fromisoformat(selected_date) if selected_date else date.today()
-    except ValueError:
-        return jsonify({"message": "Invalid date format. Use YYYY-MM-DD"}), 400
-
-    start_of_day = datetime.combine(slot_date, time.min)
-    end_of_day = start_of_day + timedelta(days=1)
-
+    # Fetch all active, future slots with available capacity.
     slots = PickupSlot.query.filter(
         PickupSlot.canteen_id == canteen_id,
         PickupSlot.is_active.is_(True),
-        PickupSlot.start_time >= start_of_day,
-        PickupSlot.start_time < end_of_day,
+        PickupSlot.start_time >= now,
         PickupSlot.booked_count < PickupSlot.capacity
     ).order_by(PickupSlot.start_time.asc()).all()
 

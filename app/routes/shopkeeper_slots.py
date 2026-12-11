@@ -1,5 +1,7 @@
 
 from datetime import datetime
+from zoneinfo import ZoneInfo
+
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 
@@ -9,12 +11,13 @@ from app.models import User, Canteen, PickupSlot
 
 shopkeeper_slots_bp = Blueprint("shopkeeper_slots", __name__)
 
+INDIA = ZoneInfo("Asia/Kolkata")
+
 
 def get_current_shop():
     """Get the active canteen owned by the logged-in shopkeeper."""
 
     user_id = get_jwt_identity()
-
     user = User.query.get(int(user_id))
 
     if not user or user.role != "shopkeeper" or not user.is_active:
@@ -43,6 +46,17 @@ def format_slot(slot):
     }
 
 
+def parse_india_datetime(value):
+    """Interpret timezone-naive input as IST; normalize aware input to IST."""
+
+    parsed = datetime.fromisoformat(value)
+
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=INDIA)
+
+    return parsed.astimezone(INDIA)
+
+
 # CREATE A PICKUP SLOT
 @shopkeeper_slots_bp.route("/", methods=["POST"])
 @jwt_required()
@@ -65,21 +79,17 @@ def create_pickup_slot():
         }), 400
 
     try:
-        start_time = datetime.fromisoformat(start_value)
-        end_time = datetime.fromisoformat(end_value)
+        start_time = parse_india_datetime(start_value)
+        end_time = parse_india_datetime(end_value)
         capacity = int(capacity)
     except (ValueError, TypeError):
         return jsonify({
             "message": "Invalid date, time or capacity"
         }), 400
 
-    # This project stores pickup times as local, timezone-naive datetimes.
-    if start_time.tzinfo is not None or end_time.tzinfo is not None:
-        return jsonify({
-            "message": "Please send local date and time without a timezone"
-        }), 400
+    now = datetime.now(INDIA)
 
-    if start_time <= datetime.now():
+    if start_time <= now:
         return jsonify({
             "message": "Pickup slot must be in the future"
         }), 400
@@ -172,7 +182,7 @@ def update_pickup_slot(slot_id):
             "message": "is_active must be true or false"
         }), 400
 
-    if is_active and slot.start_time <= datetime.now():
+    if is_active and slot.start_time <= datetime.now(INDIA):
         return jsonify({
             "message": "A past pickup slot cannot be activated"
         }), 400
